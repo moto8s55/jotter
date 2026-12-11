@@ -1,6 +1,6 @@
 // Cache the whole app so the home-screen icon opens instantly, even offline.
 // Bump VERSION whenever any file below changes.
-const VERSION = 'jotter-v1';
+const VERSION = 'jotter-v2';
 const FILES = ['./', './index.html', './app.css', './app.js', './lib/format.js', './lib/store.js',
   './assets/frame.png', './icon-180.png', './manifest.webmanifest'];
 

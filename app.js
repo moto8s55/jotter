@@ -96,6 +96,7 @@ window.addEventListener('pointerup', (e) => {
   const dx = (e.clientX - swipe.x) / s;
   const dy = (e.clientY - swipe.y) / s;
   const quick = e.timeStamp - swipe.t < 400;   // a hold before dragging means selecting text
+  window.__jotterLog?.(`swipe? dx${Math.round(dx)} dy${Math.round(dy)} dt${Math.round(e.timeStamp - swipe.t)} quick=${quick} overlay=${overlayOpen()}`);
   swipe = null;
   if (quick && dx <= -80 && Math.abs(dy) < 40 && !overlayOpen()) {
     els.text.blur();
@@ -261,4 +262,25 @@ if (!store.getAddress()) openSetup();
 /* ---------- offline: cache the app so it opens without a network ---------- */
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+/* ---------- diagnostics: open with ?debug to see touch events and swipe decisions ---------- */
+if (new URLSearchParams(location.search).has('debug')) {
+  const box = document.createElement('pre');
+  box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:38vh;overflow:auto;margin:0;padding:6px;' +
+    'background:rgba(0,0,0,.85);color:#9f9;font:11px/1.35 ui-monospace,monospace;z-index:99;pointer-events:none;white-space:pre-wrap';
+  document.body.appendChild(box);
+  const lines = [];
+  const log = (s) => { lines.push(s); if (lines.length > 30) lines.shift(); box.textContent = lines.join('\n'); };
+  window.__jotterLog = log;
+  let t0 = 0;
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'focusin', 'focusout']) {
+    window.addEventListener(type, (e) => {
+      if (type === 'pointerdown') t0 = e.timeStamp;
+      const tgt = e.target.id || e.target.className || e.target.tagName;
+      const xy = e.clientX != null ? ` x${Math.round(e.clientX)} y${Math.round(e.clientY)}` : '';
+      log(`${Math.round(e.timeStamp - t0)}ms ${type} ${tgt}${xy} vv${Math.round(window.visualViewport?.offsetTop ?? 0)}/${Math.round(window.scrollY)}`);
+    }, true);
+  }
+  log('debug on — write, then swipe');
 }
