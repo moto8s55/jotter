@@ -100,6 +100,24 @@ with sync_playwright() as p:
     check('(e) corner long-press opens mailto', mail.startswith('mailto:me@example.com?subject='))
     check('(e) mail body carries the memo', '最初のアイデア & テスト+1' in page.evaluate('decodeURIComponent(window.__mail || "")'))
 
+    # mail opens on lift, not while the finger is still down (iOS needs the touch-end gesture)
+    page.evaluate('window.__mail = ""')
+    page.mouse.move(cx, cy); page.mouse.down(); page.wait_for_timeout(750)
+    check('mail not opened while still pressing', page.evaluate('window.__mail || ""') == '')
+    page.mouse.up()
+    check('mail opened on lift after a long press', page.evaluate('window.__mail || ""').startswith('mailto:'))
+    page.evaluate('window.__mail = ""')
+    long_press(page, cx, cy, ms=250)
+    check('short tap on corner does not mail', page.evaluate('window.__mail || ""') == '')
+
+    # long-press then drag left (selecting text) must not file the sheet
+    page.mouse.move(x + 100, y); page.mouse.down(); page.wait_for_timeout(700)
+    for i in range(1, 9):
+        page.mouse.move(x + 100 - 220 * i / 8, y)
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    check('hold-then-drag keeps the sheet', page.input_value('#text') != '')
+
     # (f) long-press inside the text does nothing
     page.evaluate('window.__mail = ""')
     long_press(page, x, y)
@@ -141,6 +159,18 @@ with sync_playwright() as p:
     page.click('#open-archive')
     check('reload recovered the draft into the archive', page.locator('.note').count() == 1)
     page.screenshot(path=os.path.join(SHOTS, '4-recovered.png'))
+
+    # offline cold launch still opens the sheet (service worker cache)
+    page.wait_for_timeout(500)
+    page.evaluate('Promise.race([navigator.serviceWorker ? navigator.serviceWorker.ready.then(() => 1) : 0, new Promise((r) => setTimeout(() => r(0), 3000))])')
+    ctx.set_offline(True)
+    try:
+        page.reload(timeout=8000)
+        check('offline launch shows the sheet', page.locator('#text').count() == 1)
+    except Exception as e:  # noqa: BLE001
+        check('offline launch shows the sheet', False)
+        print(e)
+    ctx.set_offline(False)
 
     check('no page errors', not errors)
     if errors:

@@ -31,3 +31,9 @@ test('backup joins newest first with separators', () => {
   assert.ok(u.indexOf('new') < u.indexOf('old'));
   assert.ok(u.includes('ジョッター 全件 (2)'));
 });
+
+test('a lone surrogate does not break mail links', () => {
+  const broken = { id: 'x', startedAt: t, text: 'half \uD83D emoji' };
+  assert.doesNotThrow(() => buildMailto('me@example.com', broken));
+  assert.doesNotThrow(() => buildBackupMailto('me@example.com', [broken]));
+});

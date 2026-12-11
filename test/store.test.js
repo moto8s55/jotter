@@ -63,3 +63,14 @@ test('throwing storage falls back to memory', () => {
   s.updateDraft('x', 1); s.archiveDraft();
   assert.equal(s.available, false); assert.equal(s.list().length, 1);
 });
+
+test('notes saved earlier stay visible after storage starts failing', () => {
+  const st = fake(); const s1 = createStore(st);
+  s1.updateDraft('old note', 1); s1.archiveDraft(); s1.setAddress('me@example.com');
+  const flaky = { ...st, setItem() { throw new Error('quota'); } };
+  const s2 = createStore(flaky);
+  s2.updateDraft('new', 2);           // first write fails -> memory fallback
+  assert.equal(s2.available, false);
+  assert.deepEqual(s2.list().map((n) => n.text), ['old note']);
+  assert.equal(s2.getAddress(), 'me@example.com');
+});

@@ -85,18 +85,19 @@ function fileSheet() {
   toast('保存しました');
 }
 
-/* swipe left on the paper: |dx| > 80, mostly horizontal */
+/* swipe left on the paper: a quick flick, |dx| > 80, mostly horizontal */
 let swipe = null;
 els.sheet.addEventListener('pointerdown', (e) => {
-  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
 });
 window.addEventListener('pointerup', (e) => {
   if (!swipe || swipe.id !== e.pointerId) return;
   const s = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')) || 1;
   const dx = (e.clientX - swipe.x) / s;
   const dy = (e.clientY - swipe.y) / s;
+  const quick = e.timeStamp - swipe.t < 400;   // a hold before dragging means selecting text
   swipe = null;
-  if (dx <= -80 && Math.abs(dy) < 40 && !overlayOpen()) {
+  if (quick && dx <= -80 && Math.abs(dy) < 40 && !overlayOpen()) {
     els.text.blur();
     fileSheet();
   }
@@ -114,27 +115,31 @@ function mailNote(note) {
   openMail(buildMailto(to, note));
 }
 
+// The ring fills while the finger is down; the mail opens when it lifts.
+// iOS only lets a page hand off to Mail from a touch-end gesture, so the
+// hand-off happens in pointerup, never from the timer.
 for (const btn of document.querySelectorAll('.corner')) {
+  let press = null;   // { x, y, armed }
   let timer = 0;
-  let start = null;
-  const cancel = () => { clearTimeout(timer); btn.classList.remove('pressing'); start = null; };
+  const reset = () => { clearTimeout(timer); btn.classList.remove('pressing'); press = null; };
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    start = { x: e.clientX, y: e.clientY };
+    press = { x: e.clientX, y: e.clientY, armed: false };
     btn.classList.add('pressing');
-    timer = setTimeout(() => {
-      btn.classList.remove('pressing');
-      start = null;
-      if (els.text.value.trim() === '') { toast('紙が白紙です'); return; }
-      mailNote(currentNote());
-    }, 600);
+    timer = setTimeout(() => { if (press) press.armed = true; }, 600);
   });
   btn.addEventListener('pointermove', (e) => {
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel();
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) reset();
   });
-  btn.addEventListener('pointerup', cancel);
-  btn.addEventListener('pointerleave', cancel);
-  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('pointerup', () => {
+    const fire = press && press.armed;
+    reset();
+    if (!fire) return;
+    if (els.text.value.trim() === '') { toast('紙が白紙です'); return; }
+    mailNote(currentNote());
+  });
+  btn.addEventListener('pointerleave', reset);
+  btn.addEventListener('pointercancel', reset);
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
@@ -252,3 +257,8 @@ store.recoverDraft();
 freshSheet();
 refreshStorageNotice();
 if (!store.getAddress()) openSetup();
+
+/* ---------- offline: cache the app so it opens without a network ---------- */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
