@@ -1,0 +1,254 @@
+// Jotter screen: one sheet to type on, swipe left to file it, long-press a
+// metal corner to mail it to yourself, and an archive to reread or discard.
+import { formatStamp, buildMailto, buildBackupMailto } from './lib/format.js';
+import { createStore } from './lib/store.js';
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  stage: $('stage'), sheet: $('sheet'), stamp: $('stamp'), text: $('text'),
+  setup: $('setup'), addr: $('addr'), addrError: $('addr-error'), setupSave: $('setup-save'),
+  archive: $('archive'), list: $('list'), empty: $('empty'), discard: $('discard'), backup: $('backup'),
+  selectToggle: $('select-toggle'), detail: $('detail'), detailStamp: $('detail-stamp'), detailText: $('detail-text'),
+  toast: $('toast'), nostore: $('nostore'),
+};
+
+function safeLocalStorage() {
+  try { const s = window.localStorage; s.getItem('jotter.probe'); return s; } catch { return null; }
+}
+const store = createStore(safeLocalStorage());
+
+/* ---------- fit the 390x844 stage to the screen ---------- */
+function fit() {
+  const s = Math.min(window.innerWidth / 390, window.innerHeight / 844);
+  document.documentElement.style.setProperty('--s', String(s));
+}
+window.addEventListener('resize', fit);
+fit();
+
+/* ---------- small helpers ---------- */
+let toastTimer = 0;
+function toast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 1600);
+}
+
+// An <a> click is what iOS reliably hands to the Mail app.
+function openMail(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function refreshStorageNotice() { els.nostore.hidden = store.available; }
+
+/* ---------- the sheet ---------- */
+let draft = { startedAt: null, text: '' };
+
+function renderStamp() { els.stamp.textContent = draft.startedAt ? formatStamp(draft.startedAt) : ''; }
+
+els.text.addEventListener('input', () => {
+  draft = store.updateDraft(els.text.value, Date.now());
+  renderStamp();
+  refreshStorageNotice();
+});
+
+function freshSheet() {
+  els.text.value = '';
+  draft = store.updateDraft('', Date.now());
+  renderStamp();
+}
+
+function fileSheet() {
+  const text = els.text.value;
+  const stamp = els.stamp.textContent;
+  const saved = store.archiveDraft();
+  refreshStorageNotice();
+  if (!saved) { freshSheet(); return; }
+  // paper flies off to the left; a blank one is already underneath
+  const fly = document.createElement('div');
+  fly.className = 'flying';
+  fly.innerHTML = '<div class="f-stamp"></div><div class="f-text"></div>';
+  fly.querySelector('.f-stamp').textContent = stamp;
+  fly.querySelector('.f-text').textContent = text;
+  els.stage.appendChild(fly);
+  freshSheet();
+  requestAnimationFrame(() => {
+    fly.style.transform = 'translateX(-460px) rotate(-9deg)';
+    fly.style.opacity = '0.9';
+  });
+  setTimeout(() => fly.remove(), 380);
+  toast('保存しました');
+}
+
+/* swipe left on the paper: |dx| > 80, mostly horizontal */
+let swipe = null;
+els.sheet.addEventListener('pointerdown', (e) => {
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointerup', (e) => {
+  if (!swipe || swipe.id !== e.pointerId) return;
+  const s = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')) || 1;
+  const dx = (e.clientX - swipe.x) / s;
+  const dy = (e.clientY - swipe.y) / s;
+  swipe = null;
+  if (dx <= -80 && Math.abs(dy) < 40 && !overlayOpen()) {
+    els.text.blur();
+    fileSheet();
+  }
+});
+window.addEventListener('pointercancel', () => { swipe = null; });
+
+/* ---------- long-press a metal corner to mail ---------- */
+function currentNote() {
+  return { id: 'sheet', startedAt: draft.startedAt ?? Date.now(), text: els.text.value };
+}
+
+function mailNote(note) {
+  const to = store.getAddress();
+  if (!to) { openSetup(); return; }
+  openMail(buildMailto(to, note));
+}
+
+for (const btn of document.querySelectorAll('.corner')) {
+  let timer = 0;
+  let start = null;
+  const cancel = () => { clearTimeout(timer); btn.classList.remove('pressing'); start = null; };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    start = { x: e.clientX, y: e.clientY };
+    btn.classList.add('pressing');
+    timer = setTimeout(() => {
+      btn.classList.remove('pressing');
+      start = null;
+      if (els.text.value.trim() === '') { toast('紙が白紙です'); return; }
+      mailNote(currentNote());
+    }, 600);
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel();
+  });
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('pointerleave', cancel);
+  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+/* ---------- address setup ---------- */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+let afterSetup = null;
+
+function openSetup(then) {
+  afterSetup = then || null;
+  const cur = store.getAddress();
+  els.addr.value = cur || '';
+  els.setupSave.textContent = cur ? '保存する' : 'はじめる';
+  els.addrError.hidden = true;
+  els.archive.hidden = true;
+  els.setup.hidden = false;
+}
+
+els.setupSave.addEventListener('click', () => {
+  const v = els.addr.value.trim();
+  if (!EMAIL.test(v)) { els.addrError.hidden = false; return; }
+  store.setAddress(v);
+  refreshStorageNotice();
+  els.setup.hidden = true;
+  const next = afterSetup; afterSetup = null;
+  if (next) next();
+});
+
+/* ---------- archive ---------- */
+let selecting = false;
+const picked = new Set();
+
+function overlayOpen() { return !els.archive.hidden || !els.detail.hidden || !els.setup.hidden; }
+
+function renderList() {
+  const notes = store.list();
+  els.list.replaceChildren();
+  for (const n of notes) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'note' + (picked.has(n.id) ? ' picked' : '');
+    if (selecting) {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      dot.setAttribute('aria-hidden', 'true');
+      b.appendChild(dot);
+      b.setAttribute('aria-pressed', String(picked.has(n.id)));
+    }
+    const body = document.createElement('span');
+    body.className = 'body';
+    const date = document.createElement('span'); date.className = 'date'; date.textContent = formatStamp(n.startedAt);
+    const line = document.createElement('span'); line.className = 'line'; line.textContent = n.text.trim();
+    body.append(date, line);
+    b.appendChild(body);
+    b.addEventListener('click', () => {
+      if (selecting) {
+        picked.has(n.id) ? picked.delete(n.id) : picked.add(n.id);
+        renderList();
+      } else {
+        openDetail(n);
+      }
+    });
+    li.appendChild(b);
+    els.list.appendChild(li);
+  }
+  els.empty.hidden = notes.length > 0;
+  els.selectToggle.textContent = selecting ? '完了' : '選ぶ';
+  els.discard.hidden = !selecting;
+  els.backup.hidden = selecting;
+  els.discard.disabled = picked.size === 0;
+  els.discard.textContent = `選んだ${picked.size}枚を捨てる`;
+}
+
+function openArchive() {
+  selecting = false; picked.clear();
+  els.text.blur();
+  renderList();
+  els.archive.hidden = false;
+}
+
+$('open-archive').addEventListener('click', openArchive);
+$('close-archive').addEventListener('click', () => { els.archive.hidden = true; });
+$('change-addr').addEventListener('click', () => openSetup(openArchive));
+els.selectToggle.addEventListener('click', () => { selecting = !selecting; picked.clear(); renderList(); });
+
+els.discard.addEventListener('click', () => {
+  if (picked.size === 0) return;
+  if (!window.confirm(`${picked.size}枚の紙を捨てます。元に戻せません。よろしいですか？`)) return;
+  store.remove([...picked]);
+  picked.clear(); selecting = false;
+  renderList();
+  toast('捨てました');
+});
+
+els.backup.addEventListener('click', () => {
+  const notes = store.list();
+  if (notes.length === 0) { toast('送る紙がありません'); return; }
+  const to = store.getAddress();
+  if (!to) { openSetup(openArchive); return; }
+  openMail(buildBackupMailto(to, notes));
+});
+
+let detailNote = null;
+function openDetail(n) {
+  detailNote = n;
+  els.detailStamp.textContent = formatStamp(n.startedAt);
+  els.detailText.textContent = n.text;
+  els.detail.hidden = false;
+}
+$('detail-close').addEventListener('click', () => { els.detail.hidden = true; detailNote = null; });
+$('detail-mail').addEventListener('click', () => { if (detailNote) mailNote(detailNote); });
+
+/* ---------- launch ---------- */
+store.recoverDraft();
+freshSheet();
+refreshStorageNotice();
+if (!store.getAddress()) openSetup();

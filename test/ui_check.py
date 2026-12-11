@@ -1,0 +1,151 @@
+"""Phone-sized browser check of the jotter UI (run: python3 test/ui_check.py).
+
+Serves the repo root, opens it at iPhone size and walks the behaviours the
+plan names (a)-(g). Exits non-zero on the first failure; saves screenshots
+to test/shots/.
+"""
+import http.server
+import os
+import re
+import sys
+import threading
+from functools import partial
+
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHOTS = os.path.join(ROOT, 'test', 'shots')
+os.makedirs(SHOTS, exist_ok=True)
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+handler = partial(Quiet, directory=ROOT)
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = f'http://127.0.0.1:{srv.server_address[1]}/index.html'
+
+# record mailto clicks instead of leaving the page
+CATCH_MAIL = """
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a');
+  if (a && a.href.startsWith('mailto:')) { window.__mail = a.href; e.preventDefault(); }
+}, true);
+"""
+
+failures = []
+
+
+def check(name, ok):
+    print(('ok   ' if ok else 'FAIL ') + name)
+    if not ok:
+        failures.append(name)
+
+
+def center(page, sel):
+    b = page.locator(sel).bounding_box()
+    return b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+
+
+def drag(page, x0, y0, dx, dy):
+    page.mouse.move(x0, y0)
+    page.mouse.down()
+    for i in range(1, 9):
+        page.mouse.move(x0 + dx * i / 8, y0 + dy * i / 8)
+    page.mouse.up()
+
+
+def long_press(page, x, y, ms=750):
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.wait_for_timeout(ms)
+    page.mouse.up()
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
+    ctx.add_init_script(CATCH_MAIL)
+    page = ctx.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(URL)
+
+    # (a) first launch asks for the address
+    check('(a) setup shown on first launch', page.locator('#setup').is_visible())
+    page.fill('#addr', 'me@example.com')
+    page.click('#setup-save')
+    check('(a) setup closes after saving', not page.locator('#setup').is_visible())
+    page.screenshot(path=os.path.join(SHOTS, '1-blank.png'))
+
+    # (b) typing stamps the sheet with the start time
+    check('(b) stamp empty on a blank sheet', page.inner_text('#stamp').strip() == '')
+    page.click('#text')
+    page.keyboard.type('最初のアイデア & テスト+1')
+    stamp = page.inner_text('#stamp').strip()
+    check('(b) stamp format', re.fullmatch(r'\d{4}\.\d{2}\.\d{2} \w{3} \d{2}:\d{2}', stamp) is not None)
+    page.screenshot(path=os.path.join(SHOTS, '2-typed.png'))
+
+    # (d) a vertical drag is not a swipe
+    x, y = center(page, '#sheet')
+    drag(page, x, y - 60, 0, 120)
+    check('(d) vertical drag keeps the text', page.input_value('#text') != '')
+
+    # (e) long-press on a metal corner opens mail with this sheet
+    cx, cy = center(page, '#corner-br')
+    long_press(page, cx, cy)
+    mail = page.evaluate('window.__mail || ""')
+    check('(e) corner long-press opens mailto', mail.startswith('mailto:me@example.com?subject='))
+    check('(e) mail body carries the memo', '最初のアイデア & テスト+1' in page.evaluate('decodeURIComponent(window.__mail || "")'))
+
+    # (f) long-press inside the text does nothing
+    page.evaluate('window.__mail = ""')
+    long_press(page, x, y)
+    check('(f) long-press in text does not open mail', page.evaluate('window.__mail || ""') == '')
+
+    # (c) swipe left saves and gives a fresh sheet
+    drag(page, x + 100, y, -220, 0)
+    page.wait_for_timeout(500)
+    check('(c) swipe clears the sheet', page.input_value('#text') == '')
+    check('(c) swipe clears the stamp', page.inner_text('#stamp').strip() == '')
+    page.click('#open-archive')
+    check('(c) archive shows one note', page.locator('.note').count() == 1)
+    page.screenshot(path=os.path.join(SHOTS, '3-archive.png'))
+
+    # (g) change the address from the archive, next mail uses it
+    page.click('#change-addr')
+    check('(g) setup prefilled with current address', page.input_value('#addr') == 'me@example.com')
+    page.fill('#addr', 'new@example.com')
+    page.click('#setup-save')
+    page.click('.note')
+    page.evaluate('window.__mail = ""')
+    page.click('#detail-mail')
+    check('(g) mail uses the new address', page.evaluate('window.__mail || ""').startswith('mailto:new@example.com?'))
+    page.click('#detail-close')
+
+    # discard with confirmation
+    page.click('#select-toggle')
+    page.click('.note')
+    page.once('dialog', lambda d: d.accept())
+    page.click('#discard')
+    check('discard removes the note', page.locator('.note').count() == 0)
+    page.click('#close-archive')
+
+    # reload mid-draft: draft lands in the archive, sheet is blank
+    page.click('#text')
+    page.keyboard.type('書きかけ')
+    page.reload()
+    check('reload shows a blank sheet', page.input_value('#text') == '')
+    page.click('#open-archive')
+    check('reload recovered the draft into the archive', page.locator('.note').count() == 1)
+    page.screenshot(path=os.path.join(SHOTS, '4-recovered.png'))
+
+    check('no page errors', not errors)
+    if errors:
+        print('\n'.join(errors))
+    browser.close()
+
+srv.shutdown()
+sys.exit(1 if failures else 0)

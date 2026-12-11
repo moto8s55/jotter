@@ -1,0 +1,80 @@
+/* Layout is drawn on a fixed 390x844 stage (the design's iPhone frame) and
+   scaled to the screen, so the rendered leather frame and the HTML paper
+   underneath always line up. */
+:root { --s: 1; --paper: #BCCDE8; --ink: #1d2330; --muted: #46506a; --gold: #ecdcab; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradient(ellipse 80% 60% at 50% 45%, #2a2826, #121110) #121110; }
+body { font-family: "Hiragino Mincho ProN", "Shippori Mincho", serif; color: var(--ink); -webkit-user-select: none; user-select: none; }
+button { font-family: inherit; cursor: pointer; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#stage { position: absolute; left: 50%; top: 50%; width: 390px; height: 844px; transform: translate(-50%, -50%) scale(var(--s)); transform-origin: center; }
+
+/* paper (25,134 340x569) under the frame image */
+.paper, .paper-area { position: absolute; top: 134px; left: 25px; width: 340px; height: 569px; }
+.paper { background: var(--paper); touch-action: pan-y; }
+#stamp { position: absolute; top: 26px; right: 104px; font-size: 12px; letter-spacing: .04em; color: var(--muted); min-height: 1em; }
+#text { position: absolute; top: 72px; left: 32px; right: 28px; bottom: 40px; margin: 0; padding: 0; border: 0; outline: 0; resize: none; background: transparent;
+  font: 17px/32px "Hiragino Mincho ProN", "Shippori Mincho", serif; color: var(--ink); -webkit-user-select: text; user-select: text; touch-action: pan-y; }
+#frame { position: absolute; top: 0; left: 0; width: 390px; height: 844px; pointer-events: none; }
+
+/* sheet that flies off on a swipe */
+.flying { position: absolute; top: 134px; left: 25px; width: 340px; height: 569px; background: var(--paper); box-shadow: 8px 10px 24px rgba(0,0,0,.55);
+  transition: transform .32s cubic-bezier(.4,.1,.6,1), opacity .32s; pointer-events: none; z-index: 5; }
+.flying .f-stamp { position: absolute; top: 26px; right: 26px; font-size: 12px; color: var(--muted); }
+.flying .f-text { position: absolute; top: 72px; left: 32px; right: 28px; bottom: 40px; overflow: hidden; font-size: 17px; line-height: 32px; white-space: pre-wrap; word-break: break-word; }
+
+/* long-press targets over the four metal corners */
+.corner { position: absolute; width: 52px; height: 52px; padding: 0; border: 0; background: transparent; border-radius: 50%; touch-action: none; }
+#corner-tl { top: 110px; left: 6px; } #corner-tr { top: 110px; left: 332px; }
+#corner-br { top: 672px; left: 332px; } #corner-bl { top: 672px; left: 6px; }
+.corner::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 3px solid rgba(240,214,138,.9); opacity: 0;
+  clip-path: inset(0 0 100% 0); }
+.corner.pressing::after { opacity: 1; animation: ring .6s linear forwards; }
+@keyframes ring { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+
+#bar { position: absolute; left: 14px; right: 14px; top: 738px; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hint { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 11px; color: rgba(255,255,255,.6); letter-spacing: .03em; }
+.gold-pill { height: 44px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid rgba(233,213,150,.5); border-radius: 22px; background: transparent; color: var(--gold); font-size: 14px; }
+.gold-pill.wide { width: 100%; height: 48px; border-radius: 24px; font-size: 15px; }
+.dark-pill { align-self: flex-start; height: 48px; padding: 0 28px; border: 0; border-radius: 24px; background: #121110; color: var(--gold); font-size: 15px; letter-spacing: .06em; }
+.danger-pill { width: 100%; height: 48px; border: 0; border-radius: 24px; background: #a8452a; color: #fff; font-size: 15px; }
+.danger-pill:disabled { opacity: .45; }
+.text-btn { height: 44px; min-width: 44px; padding: 0 4px; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--gold); font-size: 14px; }
+#nostore { position: absolute; top: 792px; left: 14px; right: 14px; margin: 0; text-align: center; font-size: 11px; color: #e9b8a6; }
+
+#toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); height: 32px; padding: 0 16px; display: flex; align-items: center; border-radius: 16px;
+  background: #2a282e; color: var(--gold); font-size: 13px; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+#toast.show { opacity: 1; }
+
+/* first-run / change address, drawn on the paper */
+#setup { z-index: 1; padding: 72px 32px 0; display: flex; flex-direction: column; gap: 24px; background: var(--paper); }
+#setup[hidden], #archive[hidden], #detail[hidden] { display: none; }
+#setup h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .1em; }
+#setup p { margin: 0; font-size: 15px; line-height: 30px; color: #2b3242; }
+#setup .field { display: flex; flex-direction: column; gap: 4px; }
+#setup label { font-size: 13px; color: var(--muted); }
+#addr { height: 44px; padding: 0 2px; border: 0; border-bottom: 1.5px solid var(--muted); border-radius: 0; background: transparent; font: 17px "Hiragino Mincho ProN", "Shippori Mincho", serif; color: var(--ink); outline: 0; -webkit-user-select: text; user-select: text; }
+#setup .error { font-size: 13px; line-height: 20px; color: #9a3a22; }
+
+/* archive */
+#archive { position: absolute; inset: 0; z-index: 10; background: radial-gradient(ellipse 80% 60% at 50% 45%, #2a2826, #121110); display: flex; flex-direction: column; padding: 48px 22px 30px; }
+#archive header { height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#archive h1 { margin: 0; font-size: 18px; font-weight: 600; color: #f1e7c6; letter-spacing: .08em; }
+.header-right { display: flex; gap: 6px; }
+#list { list-style: none; margin: 12px 0; padding: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; -webkit-overflow-scrolling: touch; }
+.note { flex-shrink: 0; width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; border-radius: 2px; background: var(--paper); box-shadow: 0 2px 6px rgba(0,0,0,.55); text-align: left; color: var(--ink); }
+.note .dot { flex-shrink: 0; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid var(--muted); }
+.note.picked .dot { background: var(--muted); }
+.note .body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.note .date { font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+.note .line { font-size: 16px; line-height: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+#empty { color: rgba(255,255,255,.6); font-size: 14px; text-align: center; margin: 40px 0; }
+#archive footer { display: flex; flex-direction: column; gap: 8px; }
+
+/* one note opened from the archive */
+#detail { position: absolute; inset: 0; z-index: 15; background: rgba(10,9,8,.86); display: flex; flex-direction: column; padding: 70px 22px 30px; gap: 16px; }
+.detail-paper { flex: 1; min-height: 0; background: var(--paper); padding: 24px 24px 24px 28px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
+#detail-stamp { font-size: 12px; letter-spacing: .04em; color: var(--muted); text-align: right; }
+#detail-text { flex: 1; overflow-y: auto; font-size: 17px; line-height: 32px; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
+.detail-actions { display: flex; justify-content: space-between; align-items: center; }

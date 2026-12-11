@@ -1,0 +1,9 @@
+{
+  "name": "ジョッター",
+  "short_name": "ジョッター",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#121110",
+  "theme_color": "#121110",
+  "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }]
+}

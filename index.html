@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ジョッター">
+<meta name="theme-color" content="#121110">
+<title>ジョッター</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;600&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+  <div id="sheet" class="paper">
+    <div id="stamp" aria-live="polite"></div>
+    <label class="sr" for="text">メモ</label>
+    <textarea id="text" autocomplete="off" autocorrect="on" spellcheck="false"></textarea>
+  </div>
+
+  <section id="setup" class="paper-area" hidden aria-labelledby="setup-title">
+    <h1 id="setup-title">はじめに</h1>
+    <p>メモを送る先のメールアドレスを入れてください。アドレスはこのiPhoneの中にだけ保存されます。</p>
+    <div class="field">
+      <label for="addr">送り先</label>
+      <input id="addr" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">
+    </div>
+    <p id="addr-error" class="error" hidden>メールアドレスの形で入れてください。</p>
+    <button id="setup-save" class="dark-pill" type="button">はじめる</button>
+  </section>
+
+  <img id="frame" src="assets/frame.png" alt="">
+
+  <button class="corner" id="corner-tl" type="button" aria-label="長押しでメールを送る"></button>
+  <button class="corner" id="corner-tr" type="button" aria-label="長押しでメールを送る"></button>
+  <button class="corner" id="corner-br" type="button" aria-label="長押しでメールを送る"></button>
+  <button class="corner" id="corner-bl" type="button" aria-label="長押しでメールを送る"></button>
+
+  <div id="bar">
+    <button id="open-archive" class="gold-pill" type="button">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="7" width="14" height="14" rx="1"></rect><path d="M8 4h11a2 2 0 0 1 2 2v11"></path></svg>
+      過去のメモ
+    </button>
+    <div class="hint"><span>← スワイプで新しい紙</span><span>金具を長押しでメール</span></div>
+  </div>
+  <p id="nostore" hidden>この端末では保存できません（プライベートブラウズ中など）</p>
+
+  <section id="archive" hidden aria-labelledby="archive-title">
+    <header>
+      <button id="close-archive" class="text-btn" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>紙へ
+      </button>
+      <h1 id="archive-title">過去のメモ</h1>
+      <div class="header-right">
+        <button id="change-addr" class="text-btn" type="button">送り先</button>
+        <button id="select-toggle" class="text-btn" type="button">選ぶ</button>
+      </div>
+    </header>
+    <ul id="list"></ul>
+    <p id="empty" hidden>まだ保存された紙はありません。</p>
+    <footer>
+      <button id="discard" class="danger-pill" type="button" hidden disabled>選んだ0枚を捨てる</button>
+      <button id="backup" class="gold-pill wide" type="button">全件をメールで送る</button>
+    </footer>
+  </section>
+
+  <section id="detail" hidden aria-label="メモ">
+    <div class="detail-paper">
+      <div id="detail-stamp"></div>
+      <div id="detail-text"></div>
+    </div>
+    <div class="detail-actions">
+      <button id="detail-close" class="text-btn" type="button">閉じる</button>
+      <button id="detail-mail" class="gold-pill" type="button">メールで送る</button>
+    </div>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
