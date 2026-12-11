@@ -66,7 +66,7 @@ def long_press(page, x, y, ms=750):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, has_touch=True)
     ctx.add_init_script(CATCH_MAIL)
     page = ctx.new_page()
     errors = []
@@ -123,13 +123,38 @@ with sync_playwright() as p:
     long_press(page, x, y)
     check('(f) long-press in text does not open mail', page.evaluate('window.__mail || ""') == '')
 
+    # iPhone evidence (2026-12-11): a natural finger flick drifts down (dx-214 dy124 in 271ms)
+    # and with the keyboard up iOS sends pointercancel but still delivers touchend.
+    SYNTH = """([x0, y0, x1, y1, ms, cancel]) => new Promise((done) => {
+      const el = document.getElementById('text');
+      const t = (x, y) => new Touch({ identifier: 7, target: el, clientX: x, clientY: y });
+      const pe = (type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+      pe('pointerdown', x0, y0);
+      el.dispatchEvent(new TouchEvent('touchstart', { touches: [t(x0, y0)], changedTouches: [t(x0, y0)], bubbles: true }));
+      setTimeout(() => {
+        if (cancel) pe('pointercancel', 0, 0); else pe('pointerup', x1, y1);
+        el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t(x1, y1)], bubbles: true }));
+        setTimeout(done, 450);
+      }, ms);
+    })"""
+    page.fill('#text', 'diagonal'); page.dispatch_event('#text', 'input')
+    page.evaluate(SYNTH, [x + 100, y - 60, x - 114, y + 64, 270, False])
+    check('diagonal finger flick files the sheet', page.input_value('#text') == '')
+    page.fill('#text', 'keyboard up'); page.dispatch_event('#text', 'input')
+    page.evaluate(SYNTH, [x + 100, y, x - 120, y + 10, 250, True])
+    check('flick still files the sheet when iOS cancels the pointer', page.input_value('#text') == '')
+    page.fill('#text', 'scroll'); page.dispatch_event('#text', 'input')
+    page.evaluate(SYNTH, [x, y - 100, x - 40, y + 100, 250, True])
+    check('mostly vertical drag is not a swipe', page.input_value('#text') == 'scroll')
+    page.fill('#text', '最初のアイデア & テスト+1'); page.dispatch_event('#text', 'input')
+
     # (c) swipe left saves and gives a fresh sheet
     drag(page, x + 100, y, -220, 0)
     page.wait_for_timeout(500)
     check('(c) swipe clears the sheet', page.input_value('#text') == '')
     check('(c) swipe clears the stamp', page.inner_text('#stamp').strip() == '')
     page.click('#open-archive')
-    check('(c) archive shows one note', page.locator('.note').count() == 1)
+    check('(c) archive shows three notes', page.locator('.note').count() == 3)
     page.screenshot(path=os.path.join(SHOTS, '3-archive.png'))
 
     # (g) change the address from the archive, next mail uses it
@@ -137,7 +162,7 @@ with sync_playwright() as p:
     check('(g) setup prefilled with current address', page.input_value('#addr') == 'me@example.com')
     page.fill('#addr', 'new@example.com')
     page.click('#setup-save')
-    page.click('.note')
+    page.locator('.note').first.click()
     page.evaluate('window.__mail = ""')
     page.click('#detail-mail')
     check('(g) mail uses the new address', page.evaluate('window.__mail || ""').startswith('mailto:new@example.com?'))
@@ -145,10 +170,10 @@ with sync_playwright() as p:
 
     # discard with confirmation
     page.click('#select-toggle')
-    page.click('.note')
+    page.locator('.note').first.click()
     page.once('dialog', lambda d: d.accept())
     page.click('#discard')
-    check('discard removes the note', page.locator('.note').count() == 0)
+    check('discard removes the picked note', page.locator('.note').count() == 2)
     page.click('#close-archive')
 
     # reload mid-draft: draft lands in the archive, sheet is blank
@@ -157,7 +182,7 @@ with sync_playwright() as p:
     page.reload()
     check('reload shows a blank sheet', page.input_value('#text') == '')
     page.click('#open-archive')
-    check('reload recovered the draft into the archive', page.locator('.note').count() == 1)
+    check('reload recovered the draft into the archive', page.locator('.note').count() == 3)
     page.screenshot(path=os.path.join(SHOTS, '4-recovered.png'))
 
     # offline cold launch still opens the sheet (service worker cache)

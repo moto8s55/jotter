@@ -85,25 +85,42 @@ function fileSheet() {
   toast('保存しました');
 }
 
-/* swipe left on the paper: a quick flick, |dx| > 80, mostly horizontal */
+/* swipe left on the paper: a quick flick (< 400 ms), at least 80 px left,
+   no steeper than ~35 degrees. Touch is judged from touchstart/touchend:
+   with the keyboard up iOS cancels the pointer to pan the page, but the
+   touchend still arrives with where the finger lifted. */
 let swipe = null;
-els.sheet.addEventListener('pointerdown', (e) => {
-  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
-});
-window.addEventListener('pointerup', (e) => {
-  if (!swipe || swipe.id !== e.pointerId) return;
+function swipeStart(x, y, t) { swipe = { x, y, t }; }
+function swipeEnd(x, y, t) {
+  if (!swipe) return;
   const s = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')) || 1;
-  const dx = (e.clientX - swipe.x) / s;
-  const dy = (e.clientY - swipe.y) / s;
-  const quick = e.timeStamp - swipe.t < 400;   // a hold before dragging means selecting text
-  window.__jotterLog?.(`swipe? dx${Math.round(dx)} dy${Math.round(dy)} dt${Math.round(e.timeStamp - swipe.t)} quick=${quick} overlay=${overlayOpen()}`);
+  const dx = (x - swipe.x) / s;
+  const dy = (y - swipe.y) / s;
+  const quick = t - swipe.t < 400;   // a hold before dragging means selecting text
+  window.__jotterLog?.(`swipe? dx${Math.round(dx)} dy${Math.round(dy)} dt${Math.round(t - swipe.t)} quick=${quick} overlay=${overlayOpen()}`);
   swipe = null;
-  if (quick && dx <= -80 && Math.abs(dy) < 40 && !overlayOpen()) {
+  if (quick && dx <= -80 && Math.abs(dy) <= Math.abs(dx) * 0.7 && !overlayOpen()) {
     els.text.blur();
     fileSheet();
   }
+}
+els.sheet.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1) { swipe = null; return; }
+  const p = e.touches[0];
+  swipeStart(p.clientX, p.clientY, e.timeStamp);
+}, { passive: true });
+window.addEventListener('touchend', (e) => {
+  const p = e.changedTouches[0];
+  if (p) swipeEnd(p.clientX, p.clientY, e.timeStamp);
 });
-window.addEventListener('pointercancel', () => { swipe = null; });
+window.addEventListener('touchcancel', () => { swipe = null; });
+// mouse / pen (and iPhone Mirroring click-drag)
+els.sheet.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') swipeStart(e.clientX, e.clientY, e.timeStamp);
+});
+window.addEventListener('pointerup', (e) => {
+  if (e.pointerType !== 'touch') swipeEnd(e.clientX, e.clientY, e.timeStamp);
+});
 
 /* ---------- long-press a metal corner to mail ---------- */
 function currentNote() {
